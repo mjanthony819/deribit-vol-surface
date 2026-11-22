@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC options volatility surface, live from Deribit</title>
+<meta name="description" content="Every listed Bitcoin option on Deribit, smoothed into one implied-volatility surface over strike and expiry.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="page-head">
+    <h1>BTC options volatility surface</h1>
+    <p class="sub">Every listed Bitcoin option on Deribit, smoothed into one implied-volatility surface over strike and expiry. The table prices each expiry; the surface is the same market in 3D.</p>
+</header>
+<main class="dash">
+    <div class="topbar">
+        <span class="brand">BTC OPTIONS · DERIBIT</span>
+        <span class="topnote">OTM marks · SVI fit per expiry</span>
+        <span class="spacer"></span>
+        <span id="badge" class="badge">SNAPSHOT</span>
+        <button id="refresh" type="button">Refresh</button>
+    </div>
+    <div class="body">
+        <div class="left">
+            <table class="table">
+                <thead>
+                    <tr><th>EXPIRY</th><th>DTE</th><th>ATM σ</th><th>25Δ RR</th><th>FWD</th></tr>
+                </thead>
+                <tbody id="tbody"></tbody>
+            </table>
+            <dl id="stats" class="stats"></dl>
+        </div>
+        <div class="right">
+            <div class="chart-head">
+                <span id="chart-title" class="chart-title"></span>
+                <span id="chart-sub" class="chart-sub"></span>
+            </div>
+            <div class="surface"><canvas id="canvas" aria-label="3D implied volatility surface. Drag to rotate, hover for values."></canvas></div>
+            <p class="hint">Drag to rotate · hover the surface for strike, tenor and vol</p>
+        </div>
+    </div>
+    <p id="note" class="note"></p>
+</main>
+<section class="explain">
+    <h2>How to read it</h2>
+    <ol>
+        <li>Each table row is one expiry: days to expiry (DTE), the at-the-money implied vol (ATM σ), the 25-delta risk reversal (25Δ RR, how much pricier puts are than calls), and the forward price (FWD) from the matching future.</li>
+        <li>The surface plots implied vol (height and colour) over strike as a percentage of spot and time to expiry. Click an expiry row to trace its smile across the surface in lime.</li>
+        <li>A negative risk reversal means downside puts cost more than upside calls: the market is paying for crash protection. That has been Bitcoin's usual shape.</li>
+        <li>Vol is annualized. An ATM σ of 50% implies roughly a 50% √T one-standard-deviation move over time T: about 2.6% over one day, 7% over a week.</li>
+    </ol>
+    <h2>Under the hood</h2>
+    <ol>
+        <li>Quotes come from Deribit's free public API: mark implied vols for every BTC option, the BTC index price, and futures marks for the forwards. No key, no cost.</li>
+        <li>Per expiry, only out-of-the-money marks are used (puts below the forward, calls above it), because those are the liquid, price-setting quotes.</li>
+        <li>Each expiry's smile is fit with a raw SVI curve on total variance, the same parameterization trading desks use, so the surface stays smooth.</li>
+        <li>Between expiries the surface interpolates total variance, then converts back to vol. Hover any point for its strike, tenor and vol.</li>
+    </ol>
+    <p class="limits">Honest limits: the SVI curve is a smooth approximation of real quotes, so fine kinks between strikes are ironed out. When Deribit cannot be reached the page shows a saved snapshot, labelled with its timestamp. This is a market-data viewer, not investment advice.</p>
+</section>
+<footer class="foot">
+    Data: <a href="https://www.deribit.com">Deribit</a> public API, live when reachable, else the embedded snapshot. Surface: SVI fit per expiry, total-variance interpolation, 40 × 30 grid.
+</footer>
+<script type="module" src="dist/main.js"></script>
+</body>
+</html>
