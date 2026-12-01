@@ -627,9 +627,10 @@ function rebuild() {
   }
   const grid = buildSurface(model);
   if (!grid) return;
-  if (!defaultTag) {
+  if (!defaultTag || !model.rows.some((r) => r.tag === defaultTag)) {
     defaultTag = model.rows.reduce((b, r) => Math.abs(r.dteDays - 30) < Math.abs(b.dteDays - 30) ? r : b, model.rows[0]).tag;
   }
+  if (selectedTag && !model.rows.some((r) => r.tag === selectedTag)) selectedTag = null;
   const sel = selectedTag ?? defaultTag;
   const tbody = $("tbody");
   tbody.innerHTML = "";
@@ -663,9 +664,6 @@ function rebuild() {
   const badge = $("badge");
   badge.textContent = live ? "LIVE" : "SNAPSHOT";
   badge.className = live ? "badge is-live" : "badge";
-  if (!live) {
-    $("note").textContent = "";
-  }
   if (surface) surface.destroy();
   surface = createSurface($("canvas"), grid, model.rows, () => selectedTag ?? defaultTag);
   surface.render();
