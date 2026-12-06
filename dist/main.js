@@ -679,7 +679,7 @@ function refresh() {
     live = true;
     $("note").textContent = "";
   }).catch(() => {
-    $("note").textContent = `Deribit could not be reached, so this is the embedded snapshot from ${fmtClock(data.fetchedAt)}. Refresh retries the live fetch.`;
+    $("note").textContent = live ? `Deribit could not be reached, so this is the last live fetch from ${fmtClock(data.fetchedAt)}. Refresh retries.` : `Deribit could not be reached, so this is the embedded snapshot from ${fmtClock(data.fetchedAt)}. Refresh retries the live fetch.`;
   }).finally(() => {
     btn.disabled = false;
     btn.textContent = "Refresh";

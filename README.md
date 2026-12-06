@@ -41,6 +41,12 @@ public API. No key, no account, no cost.
 - `index.html`, `styles.css` - the page. `dist/main.js` is the esbuild bundle
   the page loads (`node_modules/.bin/esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js`).
 
+**Tests**: `node test/offline-note.mjs` builds the real bundle with esbuild and
+drives the refresh flow against a stub DOM and a stubbed fetch: first failed
+refresh names the embedded snapshot, a successful refresh flips the badge to
+LIVE, and a later failed refresh names the last live fetch instead of claiming
+the snapshot.
+
 Built with AI assistance (Instinct), directed and reviewed by the owner.
 
 Not investment advice. Market data belongs to Deribit.
