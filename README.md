@@ -47,6 +47,13 @@ refresh names the embedded snapshot, a successful refresh flips the badge to
 LIVE, and a later failed refresh names the last live fetch instead of claiming
 the snapshot.
 
+`node test/volmath.mjs` covers the maths. It feeds the pipeline a snapshot
+generated from a known raw-SVI slice and checks that the fit recovers the ATM
+vol to within 0.05 vol points and keeps the risk reversal on the right side;
+it also pins expiry-tag parsing, the skip rules (no matching future, quotes
+outside the IV window, under 12 hours to expiry), the surface grid's shape,
+tenor ordering and interpolation, and the colour ramp.
+
 Built with AI assistance (Instinct), directed and reviewed by the owner.
 
 Not investment advice. Market data belongs to Deribit.
