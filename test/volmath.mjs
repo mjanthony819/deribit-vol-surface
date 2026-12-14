@@ -1,0 +1,121 @@
+// Regression tests for the vol math: expiry parsing, OTM selection, the raw
+// SVI fit, the 25-delta risk reversal and the total-variance surface grid.
+// The dashboard only had a test for the offline note; everything numeric was
+// unpinned.
+// Run: node test/volmath.mjs   (builds src/volmath.ts with esbuild first)
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+
+const esbuild = existsSync('node_modules/.bin/esbuild') ? 'node_modules/.bin/esbuild' : 'npx';
+const out = join(mkdtempSync(join(tmpdir(), 'volmath-')), 'volmath.mjs');
+const args = esbuild === 'npx'
+    ? ['--yes', 'esbuild', 'src/volmath.ts', '--bundle', '--format=esm', '--outfile=' + out]
+    : ['src/volmath.ts', '--bundle', '--format=esm', '--outfile=' + out];
+execFileSync(esbuild, args, { stdio: 'inherit' });
+const V = await import(out);
+
+// ---------- 1. expiry tags ----------
+const cases = [
+    ['26MAR27', Date.UTC(2027, 2, 26, 8), '26 MAR 27'],
+    ['1DEC24', Date.UTC(2024, 11, 1, 8), '1 DEC 24'],
+    ['31DEC24', Date.UTC(2024, 11, 31, 8), '31 DEC 24'],
+    ['5JAN24', Date.UTC(2024, 0, 5, 8), '5 JAN 24'],
+];
+for (const [tag, wantMs, wantFmt] of cases) {
+    assert.equal(V.parseExpiry(tag), wantMs, `parseExpiry(${tag})`);
+    assert.equal(V.fmtExpiry(tag), wantFmt, `fmtExpiry(${tag})`);
+}
+
+// ---------- 2. synthetic smile -> model ----------
+// A snapshot generated from a known raw-SVI slice must come back out of the
+// fit: ATM vol and the 25-delta risk reversal are read off the recovered
+// curve, so a fit that silently collapses would show up here.
+const INDEX = 100000;
+const TRUTH = { a: 0.01, b: 0.08, rho: -0.4, m: 0, sig: 0.12 };
+const ASOF = Date.UTC(2025, 11, 20, 0, 0, 0);
+const TAGS = ['10JAN26', '17JAN26', '31JAN26', '27FEB26', '27MAR26', '26JUN26'];
+const STRIKES = [70000, 80000, 90000, 95000, 100000, 105000, 110000, 120000, 130000];
+
+function snapshot(tags, { skipFutures = [], iv = (T, k) => V.sviVol(TRUTH, k, T) * 100 } = {}) {
+    const options = [];
+    const futures = [];
+    for (const tag of tags) {
+        const T = (V.parseExpiry(tag) - ASOF) / 86400000 / 365;
+        if (!skipFutures.includes(tag)) futures.push(['BTC-' + tag, INDEX]);
+        for (const K of STRIKES) {
+            const k = Math.log(K / INDEX);
+            options.push(['BTC-' + tag + '-' + K + '-C', iv(T, k)]);
+            options.push(['BTC-' + tag + '-' + K + '-P', iv(T, k)]);
+        }
+    }
+    return { fetchedAt: ASOF, index: INDEX, options, futures };
+}
+
+const model = V.buildModel(snapshot(TAGS), ASOF);
+assert.equal(model.rows.length, TAGS.length, 'every expiry with a future and quotes is modelled');
+assert.equal(model.totalOptions, TAGS.length * STRIKES.length * 2);
+
+for (const row of model.rows) {
+    const wantAtm = V.sviVol(TRUTH, 0, row.T) * 100;
+    assert.ok(Math.abs(row.atm - wantAtm) < 0.05, `${row.tag} ATM ${row.atm.toFixed(3)} vs ${wantAtm.toFixed(3)}`);
+    // rho < 0 is a put-skewed smile: the 25-delta call is bid over the put
+    assert.ok(row.rr25 < 0, `${row.tag} risk reversal should be negative for rho<0, got ${row.rr25}`);
+    // only OTM quotes feed the fit
+    assert.ok(row.nOtm > 0 && row.nOtm < row.nInstr, `${row.tag} used ${row.nOtm} of ${row.nInstr} quotes`);
+}
+
+// risk reversal magnitude shrinks as the smile flattens with tenor
+const first = model.rows[0], last = model.rows[model.rows.length - 1];
+assert.ok(Math.abs(last.rr25) < Math.abs(first.rr25), 'short-dated skew should be the steepest');
+
+// ---------- 3. what gets skipped ----------
+const skipped = V.buildModel(snapshot(TAGS, { skipFutures: ['27FEB26'] }), ASOF);
+assert.equal(skipped.rows.length, TAGS.length - 1);
+assert.ok(!skipped.rows.some((r) => r.tag === '27FEB26'), 'an expiry with no matching future is dropped');
+
+const noQuotes = V.buildModel(snapshot(TAGS, { iv: () => 0 }), ASOF);
+assert.equal(noQuotes.rows.length, 0, 'an expiry whose quotes are all outside the IV window is dropped');
+
+// ASOF is 20 DEC 2025 00:00 UTC; the 20 DEC expiry is only 8 hours out
+const tooSoon = V.buildModel(snapshot(['20DEC25', '26JUN26']), ASOF);
+assert.ok(!tooSoon.rows.some((r) => r.tag === '20DEC25'), 'an expiry under 12 hours out is dropped');
+assert.ok(tooSoon.rows.some((r) => r.tag === '26JUN26'), 'the longer expiry is still modelled');
+
+// ---------- 4. surface grid ----------
+const grid = V.buildSurface(model);
+assert.ok(grid, 'surface needs at least two fitted expiries');
+assert.equal(grid.nx, 40);
+assert.equal(grid.ny, 30);
+assert.equal(grid.z.length, 40 * 30);
+assert.equal(grid.xFrac.length, 40);
+assert.equal(grid.tDays.length, 30);
+assert.ok(Math.abs(grid.xFrac[0] - 0.7) < 1e-12 && Math.abs(grid.xFrac[39] - 1.3) < 1e-12, 'strike axis spans 70%-130%');
+for (let j = 1; j < grid.tDays.length; j++) assert.ok(grid.tDays[j] > grid.tDays[j - 1], 'tenor rows ascend');
+assert.ok(Math.abs(grid.tDays[0] - model.rows[0].dteDays) < 1e-9, 'first tenor row is the first expiry');
+assert.ok(Math.abs(grid.tDays[29] - last.dteDays) < 1e-9, 'last tenor row is the last expiry');
+for (const v of grid.z) assert.ok(Number.isFinite(v) && v > 0, 'every surface cell is a positive vol');
+assert.ok(grid.zmin > 0 && grid.zmax > grid.zmin);
+assert.equal(grid.atm.length, model.rows.length);
+assert.equal(grid.atm[0].z, model.rows[0].atm, 'ATM markers report the fitted ATM vol');
+
+// interpolated tenor between two expiries stays inside the bracketing vols at
+// the money point, because total variance is interpolated linearly in T
+const T0 = model.rows[2].T, T1 = model.rows[3].T, Tm = (T0 + T1) / 2;
+const lo = V.sviVol(model.rows[2].svi, 0, T0), hi = V.sviVol(model.rows[3].svi, 0, T1);
+const mid = V.buildSurface({ ...model, rows: model.rows.slice(0, 4) }, 3, 3);
+const midAtm = mid.z[1 * mid.nx + 1]; // middle tenor row, centre strike (frac 1.0)
+assert.ok(midAtm / 100 >= Math.min(lo, hi) - 0.05 && midAtm / 100 <= Math.max(lo, hi) + 0.05,
+    `interpolated ATM ${midAtm.toFixed(2)} should sit between ${(lo * 100).toFixed(2)} and ${(hi * 100).toFixed(2)}`);
+assert.ok(Number.isFinite(Tm));
+
+// ---------- 5. colour ramp ----------
+assert.equal(V.viridis(0), 'rgb(68,1,84)');
+assert.equal(V.viridis(1), 'rgb(253,231,37)');
+assert.match(V.viridis(0.5), /^rgb\(\d+,\d+,\d+\)$/);
+assert.equal(V.viridis(-5), V.viridis(0), 'ramp clamps below zero');
+assert.equal(V.viridis(5), V.viridis(1), 'ramp clamps above one');
+
+console.log('volmath OK: expiry parsing, SVI recovery, skip rules, surface grid, colour ramp');
