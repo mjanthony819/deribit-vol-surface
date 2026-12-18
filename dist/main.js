@@ -95,7 +95,7 @@ function nelderMead(f, x0, maxIter) {
   const bi = fx.indexOf(Math.min(...fx));
   return { x: simplex[bi], fx: fx[bi] };
 }
-function fitSvi(ks, ws) {
+function fitSvi(ks, ws, wt) {
   if (ks.length < 5) return null;
   const wmin = Math.min(...ws), wmax = Math.max(...ws);
   const kspan = Math.max(0.05, ...ks.map(Math.abs));
@@ -104,7 +104,7 @@ function fitSvi(ks, ws) {
     let sse = 0;
     for (let i = 0; i < ks.length; i++) {
       const d = sviW(p, ks[i]) - ws[i];
-      sse += d * d;
+      sse += wt[i] * d * d;
     }
     for (let k = -1.5; k <= 1.51; k += 0.075) {
       const w = sviW(p, k);
@@ -127,6 +127,7 @@ function fitSvi(ks, ws) {
   return best ? unpack(best.x) : null;
 }
 var N_INV_25 = 0.6744897501960817;
+var WING = 0.4;
 function kForDelta(p, d1) {
   let k = 0;
   for (let i = 0; i < 40; i++) {
@@ -171,7 +172,8 @@ function buildModel(data2, asOfMs) {
       ks.push(Math.log(strike / fwd));
       ws.push(iv / 100 * (iv / 100) * T);
     }
-    const svi = fitSvi(ks, ws);
+    const wt = ks.map((k) => Math.exp(-0.5 * (k / WING) * (k / WING)));
+    const svi = fitSvi(ks, ws, wt);
     if (!svi) continue;
     const atm = sviVol(svi, 0, T) * 100;
     const kc = kForDelta(svi, -N_INV_25);

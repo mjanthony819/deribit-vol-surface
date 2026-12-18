@@ -71,6 +71,42 @@ for (const row of model.rows) {
 const first = model.rows[0], last = model.rows[model.rows.length - 1];
 assert.ok(Math.abs(last.rr25) < Math.abs(first.rr25), 'short-dated skew should be the steepest');
 
+// ---------- 2b. far-wing quotes must not flip the skew ----------
+// A real 25 DEC 2026 quote set from Deribit: a normal near-the-money smile
+// with puts bid, plus deep-wing calls out to 5.6x the forward quoted at
+// 100-175% vol. Fitted unweighted, those wings dominate the sum of squares and
+// the reported 25-delta risk reversal came out positive (+12.5) on a market
+// whose skew is plainly negative. Quotes are weighted by distance from the
+// money, so the near-the-money quotes set the smile.
+const WING_QUOTES =
+    '20000P215.95,30000P135.19,35000P104.8,38000P91.27,40000P83.45,41000P79.7,42000P76.26,43000P73.05,'
+    + '44000P70.14,45000C67.4,46000C65.27,47000C63.76,48000C62.95,49000C63.08,50000C63.79,51000C65.42,'
+    + '52000C67.76,53000C70.75,54000C74.36,55000C77.27,56000C80.58,58000C87.84,59000C91.5,60000C95.46,'
+    + '61000C97.98,62000C102.28,64000C108.22,65000C112.19,66000C114.94,67000C118.71,68000C120.54,'
+    + '70000C126.24,72000C133.05,73000C136.36,74000C139.05,75000C139.33,76000C141.31,78000C142.18,'
+    + '80000C146.27,82000C151.7,84000C156.97,85000C159.55,86000C159.55,88000C163.75,90000C168.52,'
+    + '92000C170.64,94000C170.65,95000C170.65,96000C170.65,98000C170.66,100000C172.47,102000C173.17,'
+    + '104000C173.17,105000C173.18,106000C173.24,108000C173.24,110000C173.3,115000C173.3,120000C173.35,'
+    + '125000C173.36,130000C173.36,135000C173.36,140000C173.36,150000C174.69,160000C182.54,170000C189.83,'
+    + '180000C197.14,190000C204.1,200000C210.48,210000C216.63,220000C220.52,230000C222.78,240000C228.01,'
+    + '250000C228.56';
+const wingQuotes = WING_QUOTES.split(',').map((s) => {
+    const m = /^(\d+)([CP])([\d.]+)$/.exec(s);
+    return [Number(m[1]), m[2], Number(m[3])];
+});
+const wingAsOf = Date.UTC(2026, 11, 17, 4, 0, 0);
+const wingModel = V.buildModel({
+    fetchedAt: wingAsOf,
+    index: 44683.52,
+    options: wingQuotes.map(([K, cp, iv]) => ['BTC-25DEC26-' + K + '-' + cp, iv]),
+    futures: [['BTC-25DEC26', 44668.47]],
+}, wingAsOf);
+assert.equal(wingModel.rows.length, 1, 'the real quote set fits one expiry');
+const wingRow = wingModel.rows[0];
+assert.ok(wingRow.rr25 < 0, `25-delta risk reversal must stay on the put side, got ${wingRow.rr25.toFixed(2)}`);
+assert.ok(wingRow.rr25 < -5, `this quote set has a put skew near -11 points, got ${wingRow.rr25.toFixed(2)}`);
+assert.ok(wingRow.atm > 55 && wingRow.atm < 75, `ATM vol ${wingRow.atm.toFixed(2)} should stay near the quoted 63-68%`);
+
 // ---------- 3. what gets skipped ----------
 const skipped = V.buildModel(snapshot(TAGS, { skipFutures: ['27FEB26'] }), ASOF);
 assert.equal(skipped.rows.length, TAGS.length - 1);
@@ -118,4 +154,4 @@ assert.match(V.viridis(0.5), /^rgb\(\d+,\d+,\d+\)$/);
 assert.equal(V.viridis(-5), V.viridis(0), 'ramp clamps below zero');
 assert.equal(V.viridis(5), V.viridis(1), 'ramp clamps above one');
 
-console.log('volmath OK: expiry parsing, SVI recovery, skip rules, surface grid, colour ramp');
+console.log('volmath OK: expiry parsing, SVI recovery, wing weighting, skip rules, surface grid, colour ramp');
