@@ -120,7 +120,7 @@ function nelderMead(f: (x: number[]) => number, x0: number[], maxIter: number): 
     return { x: simplex[bi], fx: fx[bi] };
 }
 
-function fitSvi(ks: number[], ws: number[]): SviParams | null {
+function fitSvi(ks: number[], ws: number[], wt: number[]): SviParams | null {
     if (ks.length < 5) return null;
     const wmin = Math.min(...ws), wmax = Math.max(...ws);
     const kspan = Math.max(0.05, ...ks.map(Math.abs));
@@ -129,7 +129,7 @@ function fitSvi(ks: number[], ws: number[]): SviParams | null {
         let sse = 0;
         for (let i = 0; i < ks.length; i++) {
             const d = sviW(p, ks[i]) - ws[i];
-            sse += d * d;
+            sse += wt[i] * d * d;
         }
         // penalize negative variance anywhere in a wide wing range
         for (let k = -1.5; k <= 1.51; k += 0.075) {
@@ -154,6 +154,14 @@ function fitSvi(ks: number[], ws: number[]): SviParams | null {
 }
 
 const N_INV_25 = 0.6744897501960817; // N^-1(0.75)
+
+// Quotes are weighted by how close they sit to the money, with this scale in
+// log-moneyness. Vega peaks at the money and falls away roughly like this, and
+// the deep wings carry stale marks that a raw SVI curve cannot fit anyway. Left
+// unweighted, a handful of far-wing quotes (a 5x strike quoted at 175% vol on a
+// weekly) drags the whole fit and can even flip the sign of the 25-delta risk
+// reversal.
+const WING = 0.4;
 
 // 25-delta log-moneyness from the fitted smile: d1 = (-k + w/2) / sqrt(w)
 function kForDelta(p: SviParams, d1: number): number {
@@ -201,7 +209,8 @@ export function buildModel(data: SnapshotData, asOfMs: number): VolModel {
             ks.push(Math.log(strike / fwd));
             ws.push((iv / 100) * (iv / 100) * T);
         }
-        const svi = fitSvi(ks, ws);
+        const wt = ks.map((k) => Math.exp(-0.5 * (k / WING) * (k / WING)));
+        const svi = fitSvi(ks, ws, wt);
         if (!svi) continue;
         const atm = sviVol(svi, 0, T) * 100;
         const kc = kForDelta(svi, -N_INV_25);
