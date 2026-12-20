@@ -25,10 +25,11 @@ public API. No key, no account, no cost.
 3. Fits a raw SVI curve on total variance per expiry (Nelder-Mead, three
    restarts, wing penalty to keep variance positive), then reads ATM vol and
    the 25-delta risk reversal off the fit. Each quote is weighted by how close
-   its strike sits to the money, since vega peaks there and the deep wings hold
-   stale marks a raw SVI curve cannot follow: unweighted, a handful of wing
-   quotes out at 5x spot can drag the fit and even flip the sign of the risk
-   reversal.
+   its strike sits to the money, and the fit is confined to a band a few
+   standard deviations wide. Vega peaks at the money, and the deep wings hold
+   stale marks a raw SVI curve cannot follow: quotes out at 5x spot can carry a
+   flat 177% plateau, and left in they bend the curve near the money enough to
+   flip the sign of the risk reversal.
 4. Between expiries it interpolates total variance linearly, then converts
    back to annualized vol. The colour scale clips to the 3rd-97th percentile
    band so very short-dated wings do not flatten the rest of the surface;
@@ -56,7 +57,8 @@ generated from a known raw-SVI slice and checks that the fit recovers the ATM
 vol to within 0.05 vol points and keeps the risk reversal on the right side;
 it also pins expiry-tag parsing, the skip rules (no matching future, quotes
 outside the IV window, under 12 hours to expiry), the wing weighting against a
-real quote set that used to flip the skew, the surface grid's shape, tenor
+real quote sets that used to flip the skew (one dominated by a far-wing
+plateau, one by distance weighting alone), the surface grid's shape, tenor
 ordering and interpolation, and the colour ramp.
 
 Built with AI assistance (Instinct), directed and reviewed by the owner.
