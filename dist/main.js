@@ -42,6 +42,13 @@ function unpack(x) {
     sig: Math.exp(x[4])
   };
 }
+function sviIsSane(p) {
+  if (![p.a, p.b, p.rho, p.m, p.sig].every((v) => Number.isFinite(v))) return false;
+  if (!(p.b > 0) || !(p.sig > 0)) return false;
+  if (!(Math.abs(p.rho) < 1)) return false;
+  const minVar = p.a + p.b * p.sig * Math.sqrt(1 - p.rho * p.rho);
+  return minVar >= 0;
+}
 function nelderMead(f, x0, maxIter) {
   const n = x0.length;
   const simplex = [x0.slice()];
@@ -112,7 +119,7 @@ function fitSvi(ks, ws, wt) {
     }
     return sse;
   };
-  let best = null;
+  const fits = [];
   for (const rho0 of [-0.4, 0, 0.4]) {
     const x0 = [
       Math.max(wmin * 0.5, 1e-4),
@@ -122,8 +129,11 @@ function fitSvi(ks, ws, wt) {
       Math.log(0.15)
     ];
     const r = nelderMead(obj, x0, 3e3);
-    if (!best || r.fx < best.fx) best = r;
+    fits.push({ ...r, sane: sviIsSane(unpack(r.x)) });
   }
+  const pool = fits.some((f) => f.sane) ? fits.filter((f) => f.sane) : fits;
+  let best = null;
+  for (const f of pool) if (!best || f.fx < best.fx) best = f;
   return best ? unpack(best.x) : null;
 }
 var N_INV_25 = 0.6744897501960817;

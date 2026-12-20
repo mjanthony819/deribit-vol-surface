@@ -74,6 +74,22 @@ function unpack(x: number[]): SviParams {
     };
 }
 
+// A fitted smile is only usable if the curve it describes is a real one. The
+// optimiser can run away into a degenerate corner - b enormous, sigma at zero,
+// the minimum variance far below zero - where the curve happens to thread a
+// narrow quote set but has a zero-variance point and explodes a few strikes
+// away. ATM vol and the risk reversal are read straight off the curve, so those
+// numbers are then fiction. The checks below are the standard raw-SVI sanity
+// conditions: positive parameters and a non-negative minimum of the total
+// variance, min_k w(k) = a + b * sig * sqrt(1 - rho^2).
+export function sviIsSane(p: SviParams): boolean {
+    if (![p.a, p.b, p.rho, p.m, p.sig].every((v) => Number.isFinite(v))) return false;
+    if (!(p.b > 0) || !(p.sig > 0)) return false;
+    if (!(Math.abs(p.rho) < 1)) return false;
+    const minVar = p.a + p.b * p.sig * Math.sqrt(1 - p.rho * p.rho);
+    return minVar >= 0;
+}
+
 function nelderMead(f: (x: number[]) => number, x0: number[], maxIter: number): { x: number[]; fx: number } {
     const n = x0.length;
     const simplex: number[][] = [x0.slice()];
@@ -138,7 +154,7 @@ function fitSvi(ks: number[], ws: number[], wt: number[]): SviParams | null {
         }
         return sse;
     };
-    let best: { x: number[]; fx: number } | null = null;
+    const fits: { x: number[]; fx: number; sane: boolean }[] = [];
     for (const rho0 of [-0.4, 0, 0.4]) {
         const x0 = [
             Math.max(wmin * 0.5, 1e-4),
@@ -148,8 +164,14 @@ function fitSvi(ks: number[], ws: number[], wt: number[]): SviParams | null {
             Math.log(0.15),
         ];
         const r = nelderMead(obj, x0, 3000);
-        if (!best || r.fx < best.fx) best = r;
+        fits.push({ ...r, sane: sviIsSane(unpack(r.x)) });
     }
+    // prefer a fit that describes a real curve, then the closest one; a
+    // degenerate winner is only kept when every restart degenerates, so an
+    // expiry is never dropped over it
+    const pool = fits.some((f) => f.sane) ? fits.filter((f) => f.sane) : fits;
+    let best: { x: number[]; fx: number } | null = null;
+    for (const f of pool) if (!best || f.fx < best.fx) best = f;
     return best ? unpack(best.x) : null;
 }
 

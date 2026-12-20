@@ -144,6 +144,26 @@ assert.ok(farRow.rr25 < -4, `this quote set is put-skewed (about -7), got ${farR
 assert.ok(farRow.rr25 > -9, `and the skew is not exaggerated either, got ${farRow.rr25.toFixed(2)}`);
 assert.ok(farRow.atm > 60 && farRow.atm < 75, `ATM vol ${farRow.atm.toFixed(2)} should stay near the quoted 67%`);
 
+// ---------- 2d. a degenerate fit is never preferred over a sane one ----------
+// Recorded from the live chain: the optimiser can land in a corner where b is
+// around 5e8 and sigma collapses to zero. The curve then threads the quotes it
+// was given but its minimum total variance is negative, so it has a
+// zero-variance point and explodes a few strikes away - and ATM vol and the
+// risk reversal are read straight off it.
+const DEGENERATE = { a: -0.0682, b: 547486082.4011, rho: 1, m: 0.4934, sig: 0 };
+assert.equal(V.sviIsSane(DEGENERATE), false, 'a negative minimum variance is not a usable smile');
+assert.equal(V.sviIsSane({ ...DEGENERATE, a: 0.01, sig: 0.2, rho: -0.3, b: 0.1 }), true, 'the same shape with a positive floor and real wings is usable');
+assert.equal(V.sviIsSane({ a: 0.01, b: 0.08, rho: -0.4, m: 0, sig: 0.12 }), true);
+assert.equal(V.sviIsSane({ ...DEGENERATE, sig: -1 }), false);
+assert.equal(V.sviIsSane({ ...DEGENERATE, rho: 1.2 }), false);
+assert.equal(V.sviIsSane({ ...DEGENERATE, b: Number.NaN }), false);
+
+// every expiry the pipeline returns has to describe a real curve
+for (const row of model.rows) {
+    assert.ok(V.sviIsSane(row.svi), `${row.tag} fitted to a degenerate smile: ${JSON.stringify(row.svi)}`);
+}
+assert.ok(V.sviIsSane(farRow.svi), 'the real 25 DEC quote set must fit a usable curve');
+
 // ---------- 3. what gets skipped ----------
 const skipped = V.buildModel(snapshot(TAGS, { skipFutures: ['27FEB26'] }), ASOF);
 assert.equal(skipped.rows.length, TAGS.length - 1);
@@ -191,4 +211,4 @@ assert.match(V.viridis(0.5), /^rgb\(\d+,\d+,\d+\)$/);
 assert.equal(V.viridis(-5), V.viridis(0), 'ramp clamps below zero');
 assert.equal(V.viridis(5), V.viridis(1), 'ramp clamps above one');
 
-console.log('volmath OK: expiry parsing, SVI recovery, wing weighting, fit band, skip rules, surface grid, colour ramp');
+console.log('volmath OK: expiry parsing, SVI recovery, wing weighting, fit band, fit validity, skip rules, surface grid, colour ramp');
