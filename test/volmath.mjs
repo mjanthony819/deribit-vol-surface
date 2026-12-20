@@ -107,6 +107,43 @@ assert.ok(wingRow.rr25 < 0, `25-delta risk reversal must stay on the put side, g
 assert.ok(wingRow.rr25 < -5, `this quote set has a put skew near -11 points, got ${wingRow.rr25.toFixed(2)}`);
 assert.ok(wingRow.atm > 55 && wingRow.atm < 75, `ATM vol ${wingRow.atm.toFixed(2)} should stay near the quoted 63-68%`);
 
+// ---------- 2c. a stale far-wing plateau must not flatten the near-money smile ----------
+// A real 25 DEC 2026 quote set: 74 OTM strikes on a 5-day expiry, of which the
+// calls from 5x spot outwards are a flat 177% plateau - marks on strikes nobody
+// trades. Weighting alone still let that plateau bend the fitted curve near the
+// money: the reported 25-delta risk reversal came out +0.24 while the quotes
+// around the 25-delta points put it near -7. The fit is now confined to a band
+// a few standard deviations wide, where ATM and the 25-delta points actually
+// live.
+const FAR_WING_QUOTES =
+    '20000P251.49,30000P148.96,35000P118.92,38000P100.72,40000P90.08,41000P85.81,42000P80.87,43000P77.06,'
+    + '44000P73.79,45000P70.78,46000P68.63,47000C67.25,48000C66.56,49000C66.76,50000C67.74,51000C69.52,'
+    + '52000C71.84,53000C74.72,54000C77.82,55000C81.51,56000C84.75,58000C91.59,59000C95.14,60000C98.63,'
+    + '61000C101.8,62000C104.61,64000C110.46,65000C113.2,66000C115.95,67000C118.94,68000C118.95,'
+    + '70000C126.25,72000C128.95,73000C132.36,74000C134.8,75000C134.87,76000C134.93,78000C137.15,'
+    + '80000C142.99,82000C148.73,84000C154.39,85000C157.27,86000C159.93,88000C164.89,90000C167.98,'
+    + '92000C170.16,94000C174.91,95000C176.98,96000C176.98,98000C177.05,100000C177.12,102000C177.15,'
+    + '104000C177.16,105000C177.16,106000C177.17,108000C177.17,110000C177.17,115000C177.17,120000C177.18,'
+    + '125000C177.18,130000C177.18,135000C177.18,140000C177.18,150000C177.25,160000C182.0,170000C189.47,'
+    + '180000C196.61,190000C203.69,200000C210.12,210000C216.15,220000C220.1,230000C222.45,240000C227.65,'
+    + '250000C228.29';
+const farQuotes = FAR_WING_QUOTES.split(',').map((s) => {
+    const m = /^(\d+)([CP])([\d.]+)$/.exec(s);
+    return [Number(m[1]), m[2], Number(m[3])];
+});
+const farAsOf = Date.UTC(2026, 11, 20, 4, 0, 0);
+const farModel = V.buildModel({
+    fetchedAt: farAsOf,
+    index: 46389.54,
+    options: farQuotes.map(([K, cp, iv]) => ['BTC-25DEC26-' + K + '-' + cp, iv]),
+    futures: [['BTC-25DEC26', 46398.0]],
+}, farAsOf);
+assert.equal(farModel.rows.length, 1, 'the real quote set fits one expiry');
+const farRow = farModel.rows[0];
+assert.ok(farRow.rr25 < -4, `this quote set is put-skewed (about -7), got ${farRow.rr25.toFixed(2)}`);
+assert.ok(farRow.rr25 > -9, `and the skew is not exaggerated either, got ${farRow.rr25.toFixed(2)}`);
+assert.ok(farRow.atm > 60 && farRow.atm < 75, `ATM vol ${farRow.atm.toFixed(2)} should stay near the quoted 67%`);
+
 // ---------- 3. what gets skipped ----------
 const skipped = V.buildModel(snapshot(TAGS, { skipFutures: ['27FEB26'] }), ASOF);
 assert.equal(skipped.rows.length, TAGS.length - 1);
@@ -154,4 +191,4 @@ assert.match(V.viridis(0.5), /^rgb\(\d+,\d+,\d+\)$/);
 assert.equal(V.viridis(-5), V.viridis(0), 'ramp clamps below zero');
 assert.equal(V.viridis(5), V.viridis(1), 'ramp clamps above one');
 
-console.log('volmath OK: expiry parsing, SVI recovery, wing weighting, skip rules, surface grid, colour ramp');
+console.log('volmath OK: expiry parsing, SVI recovery, wing weighting, fit band, skip rules, surface grid, colour ramp');

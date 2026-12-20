@@ -172,8 +172,14 @@ function buildModel(data2, asOfMs) {
       ks.push(Math.log(strike / fwd));
       ws.push(iv / 100 * (iv / 100) * T);
     }
-    const wt = ks.map((k) => Math.exp(-0.5 * (k / WING) * (k / WING)));
-    const svi = fitSvi(ks, ws, wt);
+    const wAtm = ws[ks.reduce((b, k, i) => Math.abs(k) < Math.abs(ks[b]) ? i : b, 0)];
+    const sd = Math.sqrt(Math.max(wAtm, 1e-8));
+    const band = Math.min(1.5, Math.max(0.25, 3.5 * sd));
+    const inBand = ks.map((k) => Math.abs(k) <= band);
+    const ksIn = ks.filter((_, i) => inBand[i]);
+    const wsIn = ws.filter((_, i) => inBand[i]);
+    const wt = ksIn.map((k) => Math.exp(-0.5 * (k / WING) * (k / WING)));
+    const svi = fitSvi(ksIn, wsIn, wt);
     if (!svi) continue;
     const atm = sviVol(svi, 0, T) * 100;
     const kc = kForDelta(svi, -N_INV_25);
